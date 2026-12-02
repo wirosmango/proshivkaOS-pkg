@@ -4,8 +4,8 @@
 
 ## Режимы использования
 
-1. **Программы под встроенный компилятор `cc` / пакеты `.ppkg`**:
-   подключают `#include "app_api.h"`, определяют `int main(int argc, char **argv)` или `void app_main(void)` и компилируются в архитектурно-независимый байткод `.pbin`.
+1. **Программы под встроенный компилятор `cc` / `c++` / пакеты `.ppkg`**:
+   подключают `#include "app_api.h"` (или `#include <iostream>` в C++), определяют `int main(int argc, char **argv)` или `void app_main(void)` и компилируются в архитектурно-независимый байткод `.pbin`.
 2. **Встроенные программы в составе ядра**:
    регистрируются через `app_register("name", "desc", fn)` (`app_registry.h`) и используют глобальную таблицу `pos_api_get()`.
 3. **Автономные сторонние модули (`POS_APP_STANDALONE`)**:
@@ -66,10 +66,32 @@
 - `void app_gfx_present(void)`
 - `int app_input_poll(pos_input_event_t *ev)` — события `POS_EV_KEY`, `POS_EV_POINTER_DOWN`, `POS_EV_POINTER_MOVE`, `POS_EV_POINTER_UP`.
 
-## Встроенный компилятор C (`poscc`)
+## Встроенный компилятор C и C++ (`poscc`)
 
-Поддерживается компиляция подмножества C прямо внутри ОС в байткод `.pbin`:
+Поддерживается компиляция подмножества C и C++ прямо внутри ОС в байткод `.pbin`:
+
+### Команды оболочки
+- `cc <file.c> [-o out.pbin]` / `cc -r <file.c> [args...]` — компиляция C (для файлов `.cpp`, `.cc`, `.cxx`, `.C` режим C++ включается автоматически).
+- `c++ <file.cpp> [-o out.pbin]` / `c++ -r <file.cpp> [args...]` (также алиасы `cxx` и `g++`) — принудительная компиляция в режиме C++.
+
+### Программный интерфейс (`include/poscc.h`)
+- `int poscc_compile_file(const char *src_path, const char *out_path)`
+- `int poscxx_compile_file(const char *src_path, const char *out_path)`
+- `int poscc_compile_and_run(const char *src_path, int argc, char **argv)`
+- `int poscxx_compile_and_run(const char *src_path, int argc, char **argv)`
+- `int poscc_exec_file(const char *pbin_path, int argc, char **argv)`
+- `int poscc_is_pbin(const char *path)`
+
+### Возможности языка C
 - Препроцессор: `#include`, `#define`, `//`, `/* ... */`.
-- Типы: `void`, `char`, `int`, `long`, `unsigned`, `uint8_t`, `int32_t`, `uint32_t`, `int64_t`, `uint64_t`, `size_t`, указатели и массивы.
+- Типы: `void`, `char`, `int`, `long`, `unsigned`, `uint8_t`, `int32_t`, `uint32_t`, `int64_t`, `uint64_t`, `size_t`, `struct`, указатели и массивы.
 - Конструкции: функции и рекурсия, `if`/`else`, `while`, `for`, `break`, `continue`, `return`, `sizeof`, тернарный оператор `?:`, побитовые и логические операторы.
 - Встроенные функции: весь набор `app_*`, константы `POS_*`, а также `strlen`, `strcmp`, `strcpy`, `memset`, `memcpy`.
+
+### Дополнительные возможности C++
+- Классы и структуры (`class`, `struct`, `public:`, `private:`, `protected:`): поля, методы (встроенные и внеклассовые `Class::Method`), указатель `this`, неявный доступ к членам класса, конструкторы (включая список инициализации `: field(val)`), деструкторы `~Class()` (автоматический вызов при выходе из области видимости и `return`), одиночное наследование (`class Derived : public Base`).
+- Динамическая память: `new T`, `new T(args...)`, `new T[n]`, `delete ptr`, `delete[] ptr` (с вызовом конструктора/деструктора).
+- Ссылки (`T&`) для локальных переменных и параметров функций, перегрузка функций и методов.
+- Пространства имён: `namespace`, `using namespace ...`, оператор разрешения области видимости `::`.
+- Потоковый вывод `std::cout << ... << std::endl` (строки, числа, `char`, `bool`), а также `std::strlen`, `std::strcmp`, `std::strcpy`, `std::memset`, `std::memcpy`, `std::malloc`, `std::free`.
+- Типы и приведения: `bool` (`true`/`false`), `nullptr`, `auto`, `static_cast<T>`, `reinterpret_cast<T>`, `const_cast<T>`, функциональные приведения `int(x)`.
