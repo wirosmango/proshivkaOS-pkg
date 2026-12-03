@@ -27,9 +27,9 @@
 - `void app_set_color(uint8_t fg, uint8_t bg)` / `void app_reset_color(void)` — цвета палитры `POS_COLOR_*` (`0..15`).
 
 ### Память
-- `void *app_alloc(size_t size)` — выделить память.
-- `void app_free(void *ptr)` — освободить память.
-- `size_t app_mem_used(void)` / `size_t app_mem_total(void)` — статистика кучи в байтах.
+- `void *app_alloc(size_t size)` — выделить память (bump-аллокатор, выравнивание 16 байт).
+- `void app_free(void *ptr)` — освободить память. Сейчас это no-op: куча освобождение не поддерживает, память возвращается только при перезагрузке.
+- `size_t app_mem_used(void)` / `size_t app_mem_total(void)` — статистика кучи в байтах (по умолчанию 4 МиБ).
 
 ### Время
 - `uint64_t app_time_ms(void)` / `uint64_t app_time_us(void)` — монотонное время со старта.
@@ -40,13 +40,24 @@
 - `int app_fs_exists(const char *path)` — `1`, если путь существует.
 - `int app_fs_is_dir(const char *path)` — `1`, если путь является каталогом.
 - `long app_fs_size(const char *path)` — размер файла в байтах или `-1`.
-- `long app_fs_read(const char *path, size_t off, void *buf, size_t len)` — чтение файла со смещения `off`.
-- `int app_fs_write(const char *path, const void *data, size_t len)` — перезапись файла.
+- `long app_fs_read(const char *path, size_t off, void *buf, size_t len)` — чтение файла со смещения `off` (работает и для больших файлов с хвостом на диске).
+- `int app_fs_write(const char *path, const void *data, size_t len)` — перезапись файла: `0` — успех, `-1` — нет файла/это каталог, `-2` — не помещается.
 - `int app_fs_touch(const char *path)` / `int app_fs_mkdir(const char *path)` — создание файла / каталога (`0` = успех).
-- `int app_fs_rm(const char *path)` — удаление файла или пустой директории (`-2` если не пуста).
+- `int app_fs_rm(const char *path)` — удаление файла или **пустой** директории (`-2` — директория не пуста). Рекурсивного удаления в API нет: непустой каталог удаляется командой `rm -f <путь>` в оболочке.
 - `int app_fs_rename(const char *old_path, const char *new_path)` — переименование/перемещение.
 - `size_t app_fs_list(const char *dir_path, pos_dirent_t *out, size_t max)` — список записей каталога.
-- `void app_fs_space(uint32_t *free_bytes, uint32_t *total_bytes)` — свободное/общее место в пуле диска.
+- `void app_fs_space(uint32_t *free_bytes, uint32_t *total_bytes)` — свободное/общее место в пуле кластеров (без диска — `0/0`).
+
+Ограничения RamFS:
+
+| Параметр | Без диска | С диском (`disk.img`) |
+|---|---|---|
+| Размер файла | до 4 КиБ | до 64 МиБ + 4 КиБ |
+| Число записей | 128 | 128 |
+| Длина пути | 96 байт | 96 байт |
+| Имя записи | 32 байта | 32 байта |
+
+Файл до 4 КиБ целиком лежит в слоте RamFS; остальное («хвост») хранится кластерами по 1 МиБ в пуле диска.
 
 ### Система
 - `uint32_t app_api_version(void)` — версия ABI (`0x00010000`).
@@ -95,3 +106,10 @@
 - Пространства имён: `namespace`, `using namespace ...`, оператор разрешения области видимости `::`.
 - Потоковый вывод `std::cout << ... << std::endl` (строки, числа, `char`, `bool`), а также `std::strlen`, `std::strcmp`, `std::strcpy`, `std::memset`, `std::memcpy`, `std::malloc`, `std::free`.
 - Типы и приведения: `bool` (`true`/`false`), `nullptr`, `auto`, `static_cast<T>`, `reinterpret_cast<T>`, `const_cast<T>`, функциональные приведения `int(x)`.
+
+### Ограничения `poscc`
+
+- Исходник и готовый `.pbin` хранятся в RamFS, поэтому подчиняются её лимитам (см. таблицу выше): без диска — 4 КиБ, с диском — до 64 МиБ + 4 КиБ.
+- Байткод исполняется встроенной ВМ поверх `pos_api_t`; программа использует общую кучу ядра (`app_alloc`, по умолчанию 4 МиБ) и не имеет собственного адресного пространства.
+- `cc -r` / `c++ -r` компилируют во временный буфер и сразу запускают программу, не создавая `.pbin` в RamFS.
+
